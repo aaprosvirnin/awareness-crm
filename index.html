@@ -253,6 +253,7 @@ const EVTYPES=['Корпоратив','Конференция','Презента
 const CATS=['Площадка','Декор и застройка','Реквизит и костюмы','Материалы и производство','Мебель','Дизайн','Свет и звук','Экраны и видео','Кейтеринг','Ведущий','Артисты','Хосты и промо-персонал','Фото и видео','Транспорт','Флористика','Печать','Монтажники и техперсонал','Персонал и администраторы','Прочее'];
 const CTYPE=['Подрядчик','Фрилансер','Штат'];
 const FIN_CATS=['Предоплата','Постоплата','Доп. услуги','Подрядчики','Декор','Кейтеринг','Техника','Мебель','Дизайн','Площадка','Персонал','Логистика','Реквизит и материалы','Менеджмент','Налоги и комиссии','Прочее'];
+const PAY_SOURCES=['С р/с агентства','С ИП','Другой источник'];
 const DOCS=['ЭДО','Оригинал','Скан','Чек','Нал','ВБ','Нет'];
 const CHECKLIST=['Бриф согласован','Смета утверждена','Договор подписан','Предоплата получена','Площадка забронирована','Подрядчики подтверждены','Тайминг согласован с клиентом','План монтажа и техрайдер','Брифинг персонала','Монтаж','Проведение','Демонтаж','Закрывающие документы','Постоплата получена'];
 const COLS=['clients','deals','events','contractors','finance','tasks'];
@@ -560,10 +561,18 @@ function field([k,lab,type,o={}],v){const idf='f-'+k;let inp;
     inp=`<select id="${idf}" name="${k}" ${type==='client'?'data-act-change="newClient"':''}>${empty}${addNew}${opts.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v??'')?'selected':''}>${esc(b)}</option>`).join('')}</select>`;
   }else inp=`<input id="${idf}" name="${k}" type="${type}" value="${esc(v)}" ${o.list?`list="${o.list}" autocomplete="off"`:''} ${o.req?'required':''} ${type==='number'?'inputmode="decimal" step="any" min="0"':''}>`;
   return `<label class="fld ${o.wide||type==='textarea'?'wide':''}"><span>${lab}</span>${inp}</label>`}
+function paymentSourceField(cur,id){
+  const source=cur.payFrom||'';
+  const choices=source&&!PAY_SOURCES.includes(source)?[...PAY_SOURCES,source]:PAY_SOURCES;
+  const options=choices.map(value=>`<option value="${esc(value)}" ${value===source?'selected':''}>${esc(value)}</option>`).join('');
+  const unset=id?`<option value="" ${source?'':'selected'}>—</option>`:'';
+  return `<label class="fld"><span>Источник оплаты</span><select aria-label="Источник оплаты" name="payFrom" ${cur.kind==='out'?'':'hidden disabled'}>${unset}${options}</select>
+    <input type="text" name="payFrom" aria-label="Откуда оплачено" value="${esc(source)}" ${cur.kind==='out'?'hidden disabled':''}></label>`;
+}
 function openForm(col,id,preset={}){const sc=F[col];const cur=id?byId(col,id):preset;if(id&&!cur)return;
   const m=$('#modal');m.hidden=false;
   m.innerHTML=`<div class="modal-wrap"><div class="scrim" data-act="closeModal"></div><form class="sheet" data-form="entity" data-col="${col}" data-id="${id||''}">
-    <h3>${id?esc(sc.ed):esc(sc.nw)}</h3>${col==='finance'?`<datalist id="cp-list">${[...new Set([...S.contractors.map(c=>c.name),...S.clients.map(c=>c.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}<div class="fields">${sc.fields.map(f=>field(f,cur[f[0]])).join('')}</div>
+    <h3>${id?esc(sc.ed):esc(sc.nw)}</h3>${col==='finance'?`<datalist id="cp-list">${[...new Set([...S.contractors.map(c=>c.name),...S.clients.map(c=>c.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}<div class="fields">${sc.fields.map(f=>f[0]==='payFrom'?paymentSourceField(cur,id):field(f,cur[f[0]])).join('')}</div>
     <div class="sheet-foot">${id?`<button type="button" class="btn danger" data-act="del" data-col="${col}" data-id="${id}">Удалить</button>`:'<span></span>'}
     <div><button type="button" class="btn ghost" data-act="closeModal">Отмена</button><button class="btn pri">${id?'Сохранить':'Создать'}</button></div></div></form></div>`;
   setTimeout(()=>m.querySelector('input,select')?.focus(),30);
@@ -584,7 +593,7 @@ const FORMS={
   async crewAdd(f){const e=byId('events',S.drawer?.id);if(!e)return;const cid=f.contractorId.value;if(!cid)return;
     const k=byId('contractors',cid);const cost=S.isAdmin?(Number(f.cost?.value)||0):0;const role=f.role.value.trim();let finId=null;
     f.contractorId.value='';f.role.value='';if(f.cost)f.cost.value='';
-    if(cost>0&&S.isAdmin)finId=await create('finance',{kind:'out',status:'plan',eventId:e.id,category:'Подрядчики',amount:cost,date:e.date||today(),counterparty:k?.name||'',note:role});
+    if(cost>0&&S.isAdmin)finId=await create('finance',{kind:'out',status:'plan',eventId:e.id,category:'Подрядчики',amount:cost,date:e.date||today(),counterparty:k?.name||'',payFrom:PAY_SOURCES[0],note:role});
     const cur=byId('events',e.id);
     if(await patch('events',e.id,{crew:[...(cur.crew||[]),{id:uid(),contractorId:cid,role,cost,finId}]}))toast('Назначено')},
   async team(f){const btn=f.querySelector('.btn.pri');btn.disabled=true;let ok=true;
@@ -661,7 +670,15 @@ document.addEventListener('click',async ev=>{
 });
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target;FORMS[f.dataset.form]?.(f)});
 document.addEventListener('input',ev=>{const k=ev.target.dataset?.q;if(k!=null){S.q[k]=ev.target.value;render()}});
-document.addEventListener('change',async ev=>{const a=ev.target.dataset?.actChange;if(!a)return;
+document.addEventListener('change',async ev=>{
+  const control=ev.target;
+  if(control.name==='kind'&&control.form?.dataset.col==='finance'){
+    const [sourceSelect,sourceInput]=control.form.querySelectorAll('[name="payFrom"]');
+    const isExpense=control.value==='out';
+    sourceSelect.hidden=sourceSelect.disabled=!isExpense;
+    sourceInput.hidden=sourceInput.disabled=isExpense;
+  }
+  const a=control.dataset?.actChange;if(!a)return;
   if(a==='taskWho'){S.taskWho=ev.target.value;render()}
   if(a==='newClient'&&ev.target.value==='__new'){const sel=ev.target;const name=(prompt('Название клиента (компания или ФИО):')||'').trim();
     if(!name){sel.value='';return}
