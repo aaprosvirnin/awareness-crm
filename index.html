@@ -255,6 +255,22 @@ const CTYPE=['Подрядчик','Фрилансер','Штат'];
 const FIN_CATS=['Предоплата','Постоплата','Доп. услуги','Подрядчики','Декор','Кейтеринг','Техника','Мебель','Дизайн','Площадка','Персонал','Логистика','Реквизит и материалы','Менеджмент','Налоги и комиссии','Прочее'];
 const PAY_SOURCES=['С р/с агентства','С ИП','Другой источник'];
 const DOCS=['ЭДО','Оригинал','Скан','Чек','Нал','ВБ','Нет'];
+const PAYMENT_DOCUMENTS=[['receiptDocumentStatus','Чек'],['contractDocumentStatus','Подписанный договор'],['actDocumentStatus','Акт']];
+const PAYMENT_DOCUMENT_STATUS={requested:'Нужно запросить',received:'Получено'};
+function paymentDocumentsSummary(payment){
+  return PAYMENT_DOCUMENTS.filter(([key])=>Object.hasOwn(PAYMENT_DOCUMENT_STATUS,payment[key]))
+    .map(([key,label])=>label+': '+PAYMENT_DOCUMENT_STATUS[payment[key]]).join(' · ');
+}
+function paymentDocumentFields(payment){
+  return '<div class="fld wide"><span>Закрывающие документы</span></div>'+PAYMENT_DOCUMENTS.map(([key,label])=>{
+    const status=Object.hasOwn(PAYMENT_DOCUMENT_STATUS,payment[key]) ? payment[key] : '';
+    const options=[['','—'],...Object.entries(PAYMENT_DOCUMENT_STATUS)];
+    return '<label class="fld"><span>'+label+'</span><select name="'+key+'" data-original="'+status+'">'+
+      options.map(([value,caption])=>'<option value="'+value+'"'+(value===status?' selected':'')+'>'+caption+'</option>').join('')+
+      '</select></label>';
+  }).join('');
+}
+
 const CHECKLIST=['Бриф согласован','Смета утверждена','Договор подписан','Предоплата получена','Площадка забронирована','Подрядчики подтверждены','Тайминг согласован с клиентом','План монтажа и техрайдер','Брифинг персонала','Монтаж','Проведение','Демонтаж','Закрывающие документы','Постоплата получена'];
 const COLS=['clients','deals','events','contractors','finance','tasks'];
 
@@ -475,7 +491,7 @@ finance(){
   <div class="chips" style="margin-bottom:12px">${ch('finKind','','Все')}${ch('finKind','in','Приходы')}${ch('finKind','out','Расходы')}<span style="width:12px"></span>${ch('finStatus','','Любой статус')}${ch('finStatus','plan','Ожидается')}${ch('finStatus','paid','Оплачено')}</div>
   <div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>Мероприятие</th><th>Статья</th><th>Контрагент</th><th class="r">Сумма</th><th>Статус</th></tr></thead><tbody>
   ${ops.map(o=>`<tr class="click" data-act="edit" data-col="finance" data-id="${o.id}"><td class="mono">${fdate(o.date)}</td><td>${esc(ename(o.eventId))}</td><td>${esc(o.category||'—')}</td>
-    <td>${esc(o.counterparty||'—')}<span class="sub">${esc([o.note,o.payFrom,o.docs].filter(Boolean).join(' · '))}</span></td><td class="r num ${o.kind==='in'?'pos':'neg'}">${o.kind==='in'?'+':'−'}${rub(o.amount)}${o.planAmount!=null&&o.planAmount!==''?`<span class="sub">план ${rub(o.planAmount)}</span>`:''}</td>
+    <td>${esc(o.counterparty||'—')}<span class="sub">${esc([o.note,o.payFrom,o.docs].filter(Boolean).join(' · '))}</span>${paymentDocumentsSummary(o)?'<span class="sub">'+esc(paymentDocumentsSummary(o))+'</span>':''}</td><td class="r num ${o.kind==='in'?'pos':'neg'}">${o.kind==='in'?'+':'−'}${rub(o.amount)}${o.planAmount!=null&&o.planAmount!==''?`<span class="sub">план ${rub(o.planAmount)}</span>`:''}</td>
     <td><button class="pill ${o.status==='paid'?'paid':'pl'}" data-act="finToggle" data-id="${o.id}" title="Сменить статус">${o.status==='paid'?'Оплачено':'Ожидается'}</button></td></tr>`).join('')||`<tr><td colspan="6" class="empty">Нет операций</td></tr>`}
   </tbody></table></div>`;
 },
@@ -527,7 +543,7 @@ event(e){const c=econ(e.id);const ck=e.checklist||[];const crew=e.crew||[];const
     ${S.isAdmin?'<div class="s" style="font-size:12px;color:var(--ink-3);margin-top:6px">Стоимость сразу попадает в расходы проекта со статусом «Ожидается».</div>':''}</div>
   ${S.isAdmin?[['in','Платежи от клиента','+ Приход'],['out','Платежи подрядчикам и расходы','+ Расход']].map(([kind,title,btn])=>{const list=ops.filter(o=>o.kind===kind);const paid=list.filter(o=>o.status==='paid').reduce((a,o)=>a+(+o.amount||0),0);const all=list.reduce((a,o)=>a+(+o.amount||0),0);
     return `<div class="sec"><h3>${title} <span class="num" style="text-transform:none;letter-spacing:0">${rub(paid)} из ${rub(all)}</span></h3>
-    ${list.map(o=>`<div class="mini pay" data-act="edit" data-col="finance" data-id="${o.id}" title="Нажмите, чтобы изменить"><div><div class="t">${esc(o.counterparty||o.category||'Без названия')}${o.counterparty&&o.category?` <span class="s">· ${esc(o.category)}</span>`:''}</div><div class="s">${fdate(o.date)}${[o.note,o.payFrom,o.docs].filter(Boolean).map(x=>' · '+esc(x)).join('')}${o.planAmount!=null&&o.planAmount!==''?' · план '+rub(o.planAmount):''}</div></div>
+    ${list.map(o=>`<div class="mini pay" data-act="edit" data-col="finance" data-id="${o.id}" title="Нажмите, чтобы изменить"><div><div class="t">${esc(o.counterparty||o.category||'Без названия')}${o.counterparty&&o.category?` <span class="s">· ${esc(o.category)}</span>`:''}</div><div class="s">${fdate(o.date)}${[o.note,o.payFrom,o.docs].filter(Boolean).map(x=>' · '+esc(x)).join('')}${o.planAmount!=null&&o.planAmount!==''?' · план '+rub(o.planAmount):''}</div>${paymentDocumentsSummary(o)?'<div class="s">'+esc(paymentDocumentsSummary(o))+'</div>':''}</div>
       <span class="num ${kind==='in'?'pos':'neg'}">${kind==='in'?'+':'−'}${rub(o.amount)}</span><button class="pill ${o.status==='paid'?'paid':'pl'}" data-act="finToggle" data-id="${o.id}" title="Сменить статус">${o.status==='paid'?'Оплачено':'Ожидается'}</button><button class="x" data-act="finDel" data-id="${o.id}" aria-label="Удалить платёж" title="Удалить платёж">×</button></div>`).join('')||`<div class="s" style="color:var(--ink-3)">${kind==='in'?'Платежей от клиента пока нет':'Расходов пока нет'}</div>`}
     <div class="row-form"><button class="btn sm" data-act="new" data-col="finance" data-kind="${kind}" data-event="${e.id}">${btn}</button></div></div>`}).join(''):''}
   <div class="sec"><h3>Задачи <button class="btn sm" data-act="new" data-col="tasks" data-event="${e.id}">+ Задача</button></h3><div class="list">${tasks.map(taskRow).join('')||'<div class="s" style="color:var(--ink-3)">Задач нет</div>'}</div></div>
@@ -572,7 +588,7 @@ function paymentSourceField(cur,id){
 function openForm(col,id,preset={}){const sc=F[col];const cur=id?byId(col,id):preset;if(id&&!cur)return;
   const m=$('#modal');m.hidden=false;
   m.innerHTML=`<div class="modal-wrap"><div class="scrim" data-act="closeModal"></div><form class="sheet" data-form="entity" data-col="${col}" data-id="${id||''}">
-    <h3>${id?esc(sc.ed):esc(sc.nw)}</h3>${col==='finance'?`<datalist id="cp-list">${[...new Set([...S.contractors.map(c=>c.name),...S.clients.map(c=>c.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}<div class="fields">${sc.fields.map(f=>f[0]==='payFrom'?paymentSourceField(cur,id):field(f,cur[f[0]])).join('')}</div>
+    <h3>${id?esc(sc.ed):esc(sc.nw)}</h3>${col==='finance'?`<datalist id="cp-list">${[...new Set([...S.contractors.map(c=>c.name),...S.clients.map(c=>c.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}<div class="fields">${sc.fields.map(f=>f[0]==='payFrom'?paymentSourceField(cur,id):field(f,cur[f[0]])).join('')}${col==='finance'?paymentDocumentFields(cur):''}</div>
     <div class="sheet-foot">${id?`<button type="button" class="btn danger" data-act="del" data-col="${col}" data-id="${id}">Удалить</button>`:'<span></span>'}
     <div><button type="button" class="btn ghost" data-act="closeModal">Отмена</button><button class="btn pri">${id?'Сохранить':'Создать'}</button></div></div></form></div>`;
   setTimeout(()=>m.querySelector('input,select')?.focus(),30);
@@ -582,6 +598,10 @@ const closeModal=()=>{const m=$('#modal');m.hidden=true;m.innerHTML=''};
 const FORMS={
   async entity(f){const col=f.dataset.col,id=f.dataset.id;const fd=new FormData(f);const data={};
     F[col].fields.forEach(([k,,type])=>{let v=fd.get(k);if(v==null)return;v=String(v).trim();if(v==='__new')v='';data[k]=type==='number'?(v===''?null:Number(v)):v});
+    if(col==='finance')for(const [key] of PAYMENT_DOCUMENTS){
+      const control=f.elements.namedItem(key);
+      if(control.value!==control.dataset.original)data[key]=control.value;
+    }
     if(col==='tasks'&&!id)data.done=false;
     if(col==='events'&&!id){data.checklist=CHECKLIST.map(t=>({id:uid(),text:t,done:false}));data.crew=[]}
     const btn=f.querySelector('.btn.pri');btn.disabled=true;
