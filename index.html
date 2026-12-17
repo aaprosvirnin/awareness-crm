@@ -97,6 +97,10 @@ main{padding-block:24px 60px;padding-inline:28px;min-width:0}
 .li:hover{background:var(--surface-2)}
 .li .t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .li .s{font-size:12.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-meta{display:flex;align-items:baseline;gap:6px;margin-top:2px;font-size:12.5px;color:var(--ink-2)}
+.task-owner{flex:none;max-width:100%;overflow-wrap:anywhere}
+.task-owner strong{font-weight:600;color:var(--ink)}
+.task-project{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3)}
 .dday{font-family:var(--f-mono);font-size:11.5px;font-weight:500;border-radius:6px;padding:3px 7px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap;min-width:52px;text-align:center}
 .dday.soon{background:var(--warn-soft);color:var(--warn)}
 .dday.now{background:var(--accent);color:var(--accent-ink)}
@@ -299,7 +303,7 @@ const F={
     ['eventId','Мероприятие','event',{wide:1}],['category','Статья','select',{opts:FIN_CATS}],['amount','Сумма, ₽','number',{req:1}],
     ['date','Дата оплаты','date'],['planAmount','План, ₽','number'],['counterparty','Контрагент','text',{list:'cp-list'}],['payFrom','Откуда оплачено','text'],['docs','Документы','select',{opts:DOCS,empty:1}],['note','Комментарий','textarea']]},
   tasks:{nw:'Новая задача',ed:'Задача',fields:[
-    ['title','Что сделать','text',{req:1,wide:1}],['eventId','Мероприятие','event'],['assignee','Исполнитель','member'],['due','Срок','date']]}
+    ['title','Что сделать','text',{req:1,wide:1}],['eventId','Мероприятие','event'],['assignee','Ответственный','member'],['due','Срок','date']]}
 };
 
 const S={clients:[],deals:[],events:[],contractors:[],finance:[],tasks:[],team:[],extraTeam:[],profiles:[],me:null,isAdmin:false,loaded:new Set(),db:null,nodb:false,
@@ -507,13 +511,17 @@ tasks(){
     ['На неделе',open.filter(t=>t.due&&daysTo(t.due)>0&&daysTo(t.due)<=7)],['Позже',open.filter(t=>t.due&&daysTo(t.due)>7)],['Без срока',open.filter(t=>!t.due)],
     ['Выполнено',all.filter(t=>t.done).sort((a,b)=>(b.due||'').localeCompare(a.due||'')).slice(0,15)]];
   return head('Задачи',`${open.length} открытых`,`<select class="search" id="taskWho" data-act-change="taskWho" style="width:auto"><option value="">Вся команда</option>${S.team.map(m=>`<option ${m===who?'selected':''}>${esc(m)}</option>`).join('')}</select><button class="btn pri" data-act="new" data-col="tasks">+ Задача</button>`)+
-  `<div class="grid2">${g.filter(([,l])=>l.length).map(([n,l])=>`<div class="panel"><h2>${n} <span class="num">${l.length}</span></h2><div class="list">${l.sort(byDate('due')).map(taskRow).join('')}</div></div>`).join('')||'<div class="empty">Задач нет</div>'}</div>`;
+  `<div class="grid2">${g.filter(([,l])=>l.length).map(([n,l])=>`<div class="panel"><h2>${n} <span class="num">${l.length}</span></h2><div class="list">${l.sort(byDate('due')).map(t=>taskRow(t)).join('')}</div></div>`).join('')||'<div class="empty">Задач нет</div>'}</div>`;
 }};
 
-function taskRow(t){const n=daysTo(t.due);
+function taskRow(t,{inEvent=false}={}){const n=daysTo(t.due);
+  const name=t.assignee?.trim();
+  const owner=name?'<strong>'+esc(name)+'</strong>':'Не назначен';
+  const project=inEvent?'':'<span class="task-project">· '+(t.eventId?esc(ename(t.eventId)):'Общая')+'</span>';
   const due=t.due?`<span class="dday ${t.done?'':n<0?'late':n===0?'now':n<=2?'soon':''}">${n===0?'Сегодня':fdate(t.due)}</span>`:'<span class="dday">—</span>';
   return `<div class="li" data-act="edit" data-col="tasks" data-id="${t.id}"><input type="checkbox" ${t.done?'checked':''} data-act="taskDone" data-id="${t.id}" aria-label="Выполнено" style="width:16px;height:16px;accent-color:var(--accent)">
-  <div><div class="t" style="${t.done?'text-decoration:line-through;color:var(--ink-3)':''}">${esc(t.title)}</div><div class="s">${t.eventId?esc(ename(t.eventId)):'Общая'}${t.assignee?' · '+esc(t.assignee):''}</div></div>${due}</div>`}
+  <div><div class="t" style="${t.done?'text-decoration:line-through;color:var(--ink-3)':''}">${esc(t.title)}</div>
+  <div class="task-meta"><span class="task-owner">${inEvent?'Ответственный · ':''}${owner}</span>${project}</div></div>${due}</div>`}
 
 /* ---------- drawer ---------- */
 function renderDrawer(){const d=$('#drawer');const st=S.drawer;
@@ -552,7 +560,7 @@ event(e){const c=econ(e.id);const ck=e.checklist||[];const crew=e.crew||[];const
     ${list.map(o=>`<div class="mini pay" data-act="edit" data-col="finance" data-id="${o.id}" title="Нажмите, чтобы изменить"><div><div class="t">${esc(o.counterparty||o.category||'Без названия')}${o.counterparty&&o.category?` <span class="s">· ${esc(o.category)}</span>`:''}</div><div class="s">${fdate(o.date)}${[o.note,o.payFrom,o.docs].filter(Boolean).map(x=>' · '+esc(x)).join('')}${o.planAmount!=null&&o.planAmount!==''?' · план '+rub(o.planAmount):''}</div>${paymentDocumentsSummary(o)?'<div class="s">'+esc(paymentDocumentsSummary(o))+'</div>':''}</div>
       <span class="num ${kind==='in'?'pos':'neg'}">${kind==='in'?'+':'−'}${rub(o.amount)}</span><button class="pill ${o.status==='paid'?'paid':'pl'}" data-act="finToggle" data-id="${o.id}" title="Сменить статус">${o.status==='paid'?'Оплачено':'Ожидается'}</button><button class="x" data-act="finDel" data-id="${o.id}" aria-label="Удалить платёж" title="Удалить платёж">×</button></div>`).join('')||`<div class="s" style="color:var(--ink-3)">${kind==='in'?'Платежей от клиента пока нет':'Расходов пока нет'}</div>`}
     <div class="row-form"><button class="btn sm" data-act="new" data-col="finance" data-kind="${kind}" data-event="${e.id}">${btn}</button></div></div>`}).join(''):''}
-  <div class="sec"><h3>Задачи <button class="btn sm" data-act="new" data-col="tasks" data-event="${e.id}">+ Задача</button></h3><div class="list">${tasks.map(taskRow).join('')||'<div class="s" style="color:var(--ink-3)">Задач нет</div>'}</div></div>
+  <div class="sec"><h3>Задачи <button class="btn sm" data-act="new" data-col="tasks" data-event="${e.id}">+ Задача</button></h3><div class="list">${tasks.map(t=>taskRow(t,{inEvent:true})).join('')||'<div class="s" style="color:var(--ink-3)">Задач нет</div>'}</div></div>
   ${e.note?`<div class="sec"><h3>Заметки и тайминг</h3><div class="note">${esc(e.note)}</div></div>`:''}`;
 },
 client(c){const deals=S.deals.filter(d=>d.clientId===c.id);const evs=S.events.filter(e=>e.clientId===c.id).sort(byDate());
