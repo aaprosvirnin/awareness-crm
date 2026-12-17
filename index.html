@@ -100,6 +100,14 @@ main{padding-block:24px 60px;padding-inline:28px;min-width:0}
 .li:first-child{border-top:0}
 .li:hover{background:var(--surface-2)}
 .li .t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li[data-owner] .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+@media (max-width:560px){
+  .li[data-owner]{gap:3px 9px;padding-block:8px}
+  .li[data-owner]>input{grid-row:1 / span 2;align-self:start;margin-top:2px}
+  .li[data-owner]>div{display:contents}
+  .li[data-owner] .t{grid-column:2 / -1}
+  .li[data-owner] .task-meta{margin-top:0}
+}
 .li .s{font-size:12.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-meta{display:flex;align-items:baseline;gap:6px;margin-top:2px;font-size:12.5px;color:var(--ink-2)}
 .task-owner{flex:none;max-width:100%;overflow-wrap:anywhere}
@@ -197,6 +205,10 @@ td .sub{display:block;font-size:12px;color:var(--ink-3)}
 .fld span{font-size:12px;color:var(--ink-3);font-weight:500}
 .fld input,.fld select,.fld textarea{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;min-width:0;width:100%}
 .fld textarea{resize:vertical}
+.sheet[data-col="tasks"] textarea[name="title"]{field-sizing:content;min-height:calc(3lh + 18px);max-height:min(36vh,15rem);overflow-wrap:anywhere}
+@media (max-width:560px){
+  .sheet[data-col="tasks"] :is(textarea,select,input){font-size:16px}
+}
 .sheet-foot{display:flex;justify-content:space-between;gap:8px;margin-top:18px;flex-wrap:wrap}
 .sheet-foot div{display:flex;gap:8px}
 
@@ -307,7 +319,7 @@ const F={
     ['eventId','Мероприятие','event',{wide:1}],['category','Статья','select',{opts:FIN_CATS}],['amount','Сумма, ₽','number',{req:1}],
     ['date','Дата оплаты','date'],['planAmount','План, ₽','number'],['counterparty','Контрагент','text',{list:'cp-list'}],['payFrom','Откуда оплачено','text'],['docs','Документы','select',{opts:DOCS,empty:1}],['note','Комментарий','textarea']]},
   tasks:{nw:'Новая задача',ed:'Задача',fields:[
-    ['title','Что сделать','text',{req:1,wide:1}],['eventId','Мероприятие','event'],['assignee','Ответственный','member'],['due','Срок','date']]}
+    ['title','Что сделать','textarea',{req:1,rows:3}],['eventId','Мероприятие','event'],['assignee','Ответственный','member'],['due','Срок','date']]}
 };
 
 const S={clients:[],deals:[],events:[],contractors:[],finance:[],tasks:[],team:[],extraTeam:[],profiles:[],me:null,isAdmin:false,loaded:new Set(),db:null,nodb:false,
@@ -608,7 +620,7 @@ contractor(k){const rows=[];S.events.forEach(e=>(e.crew||[]).filter(x=>x.contrac
 
 /* ---------- forms ---------- */
 function field([k,lab,type,o={}],v){const idf='f-'+k;let inp;
-  if(type==='textarea')inp=`<textarea id="${idf}" name="${k}" rows="4">${esc(v)}</textarea>`;
+  if(type==='textarea')inp=`<textarea id="${idf}" name="${k}" rows="${o.rows||4}" ${o.req?'required':''}>${esc(v)}</textarea>`;
   else if(['select','client','event','member'].includes(type)){
     let opts=type==='select'?optPairs(o.opts):type==='client'?S.clients.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'ru')).map(c=>[c.id,c.name])
       :type==='event'?S.events.slice().sort(byDate()).map(e=>[e.id,e.title+(e.date?' · '+fdate(e.date):'')]):S.team.map(m=>[m,m]);
@@ -633,7 +645,13 @@ function openForm(col,id,preset={}){const sc=F[col];const cur=id?byId(col,id):pr
     <h3>${id?esc(sc.ed):esc(sc.nw)}</h3>${col==='finance'?`<datalist id="cp-list">${[...new Set([...S.contractors.map(c=>c.name),...S.clients.map(c=>c.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}<div class="fields">${sc.fields.map(f=>f[0]==='payFrom'?paymentSourceField(cur,id):field(f,cur[f[0]])).join('')}${col==='finance'?paymentDocumentFields(cur):''}</div>
     <div class="sheet-foot">${id?`<button type="button" class="btn danger" data-act="del" data-col="${col}" data-id="${id}">Удалить</button>`:'<span></span>'}
     <div><button type="button" class="btn ghost" data-act="closeModal">Отмена</button><button class="btn pri">${id?'Сохранить':'Создать'}</button></div></div></form></div>`;
-  setTimeout(()=>m.querySelector('input,select')?.focus(),30);
+  if(col==='tasks'&&!CSS.supports('field-sizing','content')){
+    const title=m.querySelector('textarea[name="title"]');
+    const fit=()=>{title.style.height='auto';title.style.height=(title.scrollHeight+title.offsetHeight-title.clientHeight)+'px'};
+    title.addEventListener('input',fit);
+    fit();
+  }
+  setTimeout(()=>m.querySelector('input,select,textarea')?.focus(),30);
 }
 const closeModal=()=>{const m=$('#modal');m.hidden=true;m.innerHTML=''};
 
