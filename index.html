@@ -79,6 +79,10 @@ main{padding-block:24px 60px;padding-inline:28px;min-width:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 11px;font-size:12.5px;color:var(--ink-2)}
 .chip.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.event-task-filter{margin-bottom:6px}
+.event-task-filter .chip{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;min-height:36px;padding:5px 10px;font-weight:500;overflow-wrap:anywhere}
+.event-task-filter .chip span{font-variant-numeric:tabular-nums;opacity:.8}
+.event-task-filter .chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 
 .banner{background:var(--warn-soft);color:var(--ink);border-radius:10px;padding:10px 14px;margin-bottom:18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:13.5px}
 .empty{color:var(--ink-3);padding:28px 8px;text-align:center}
@@ -514,12 +518,32 @@ tasks(){
   `<div class="grid2">${g.filter(([,l])=>l.length).map(([n,l])=>`<div class="panel"><h2>${n} <span class="num">${l.length}</span></h2><div class="list">${l.sort(byDate('due')).map(t=>taskRow(t)).join('')}</div></div>`).join('')||'<div class="empty">Задач нет</div>'}</div>`;
 }};
 
+const taskOwner=t=>t.assignee?.trim()||'';
+function eventTaskFilter(tasks){
+  if(!tasks.length)return '';
+  const counts=new Map();
+  for(const t of tasks){const name=taskOwner(t);counts.set(name,(counts.get(name)||0)+1)}
+  const owners=[...counts.keys()].sort((a,b)=>a&&b?a.localeCompare(b,'ru'):a?-1:1);
+  const chip=(name,count)=>`<button type="button" class="chip" data-act="filterEventTasks"${name===null?'':' data-owner="'+esc(name)+'"'}>${name===null?'Все':esc(name||'Без ответственного')} <span>${count}</span></button>`;
+  return `<div class="chips event-task-filter" role="group" aria-label="Задачи по ответственному">${chip(null,tasks.length)}${owners.map(name=>chip(name,counts.get(name))).join('')}</div>`;
+}
+function filterEventTasks(){
+  const group=$('#drawer .event-task-filter');
+  if(!group){S.drawer.taskOwner=null;return}
+  const buttons=[...group.querySelectorAll('button')];
+  const selected=buttons.find(b=>b.dataset.owner===S.drawer.taskOwner)||buttons[0];
+  S.drawer.taskOwner=selected.dataset.owner??null;
+  for(const b of buttons){b.classList.toggle('on',b===selected);b.setAttribute('aria-pressed',String(b===selected))}
+  for(const row of group.nextElementSibling.children){
+    row.hidden=S.drawer.taskOwner!==null&&row.dataset.owner!==S.drawer.taskOwner;
+  }
+}
 function taskRow(t,{inEvent=false}={}){const n=daysTo(t.due);
-  const name=t.assignee?.trim();
+  const name=taskOwner(t);
   const owner=name?'<strong>'+esc(name)+'</strong>':'Не назначен';
   const project=inEvent?'':'<span class="task-project">· '+(t.eventId?esc(ename(t.eventId)):'Общая')+'</span>';
   const due=t.due?`<span class="dday ${t.done?'':n<0?'late':n===0?'now':n<=2?'soon':''}">${n===0?'Сегодня':fdate(t.due)}</span>`:'<span class="dday">—</span>';
-  return `<div class="li" data-act="edit" data-col="tasks" data-id="${t.id}"><input type="checkbox" ${t.done?'checked':''} data-act="taskDone" data-id="${t.id}" aria-label="Выполнено" style="width:16px;height:16px;accent-color:var(--accent)">
+  return `<div class="li" data-act="edit" data-col="tasks" data-id="${t.id}"${inEvent?' data-owner="'+esc(name)+'"':''}><input type="checkbox" ${t.done?'checked':''} data-act="taskDone" data-id="${t.id}" aria-label="Выполнено" style="width:16px;height:16px;accent-color:var(--accent)">
   <div><div class="t" style="${t.done?'text-decoration:line-through;color:var(--ink-3)':''}">${esc(t.title)}</div>
   <div class="task-meta"><span class="task-owner">${inEvent?'Ответственный · ':''}${owner}</span>${project}</div></div>${due}</div>`}
 
@@ -531,6 +555,7 @@ function renderDrawer(){const d=$('#drawer');const st=S.drawer;
   const keepScroll=d.querySelector('.drawer')?.scrollTop||0;
   d.hidden=false;
   d.innerHTML=`<div class="drawer-scrim" data-act="closeDrawer"></div><div class="drawer" role="dialog" aria-modal="true">${DRAWERS[st.kind](item)}</div>`;
+  if(st.kind==='event')filterEventTasks();
   d.querySelector('.drawer').scrollTop=keepScroll;
 }
 const DRAWERS={
@@ -560,7 +585,9 @@ event(e){const c=econ(e.id);const ck=e.checklist||[];const crew=e.crew||[];const
     ${list.map(o=>`<div class="mini pay" data-act="edit" data-col="finance" data-id="${o.id}" title="Нажмите, чтобы изменить"><div><div class="t">${esc(o.counterparty||o.category||'Без названия')}${o.counterparty&&o.category?` <span class="s">· ${esc(o.category)}</span>`:''}</div><div class="s">${fdate(o.date)}${[o.note,o.payFrom,o.docs].filter(Boolean).map(x=>' · '+esc(x)).join('')}${o.planAmount!=null&&o.planAmount!==''?' · план '+rub(o.planAmount):''}</div>${paymentDocumentsSummary(o)?'<div class="s">'+esc(paymentDocumentsSummary(o))+'</div>':''}</div>
       <span class="num ${kind==='in'?'pos':'neg'}">${kind==='in'?'+':'−'}${rub(o.amount)}</span><button class="pill ${o.status==='paid'?'paid':'pl'}" data-act="finToggle" data-id="${o.id}" title="Сменить статус">${o.status==='paid'?'Оплачено':'Ожидается'}</button><button class="x" data-act="finDel" data-id="${o.id}" aria-label="Удалить платёж" title="Удалить платёж">×</button></div>`).join('')||`<div class="s" style="color:var(--ink-3)">${kind==='in'?'Платежей от клиента пока нет':'Расходов пока нет'}</div>`}
     <div class="row-form"><button class="btn sm" data-act="new" data-col="finance" data-kind="${kind}" data-event="${e.id}">${btn}</button></div></div>`}).join(''):''}
-  <div class="sec"><h3>Задачи <button class="btn sm" data-act="new" data-col="tasks" data-event="${e.id}">+ Задача</button></h3><div class="list">${tasks.map(t=>taskRow(t,{inEvent:true})).join('')||'<div class="s" style="color:var(--ink-3)">Задач нет</div>'}</div></div>
+  <div class="sec"><h3>Задачи <button class="btn sm" data-act="new" data-col="tasks" data-event="${e.id}">+ Задача</button></h3>
+    ${eventTaskFilter(tasks)}
+    <div class="list">${tasks.map(t=>taskRow(t,{inEvent:true})).join('')||'<div class="s" style="color:var(--ink-3)">Задач нет</div>'}</div></div>
   ${e.note?`<div class="sec"><h3>Заметки и тайминг</h3><div class="note">${esc(e.note)}</div></div>`:''}`;
 },
 client(c){const deals=S.deals.filter(d=>d.clientId===c.id);const evs=S.events.filter(e=>e.clientId===c.id).sort(byDate());
@@ -673,6 +700,7 @@ document.addEventListener('click',async ev=>{
     case 'edit':openForm(el.dataset.col,id);break;
     case 'drawer':openDrawer(el.dataset.kind,id);break;
     case 'closeDrawer':S.drawer=null;renderDrawer();break;
+    case 'filterEventTasks':S.drawer.taskOwner=el.dataset.owner??null;filterEventTasks();break;
     case 'closeModal':closeModal();break;
     case 'del':if(arm(el,'Точно удалить?')){await remove(el.dataset.col,id);closeModal();if(S.drawer?.id===id){S.drawer=null;renderDrawer()}toast('Удалено')}break;
     case 'mkEvent':el.disabled=true;await mkEvent(id);break;
